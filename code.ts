@@ -564,6 +564,9 @@ function generateInlineView(node: SceneNode, parent: SceneNode, indent: string):
         } else {
           code += `${indent}${cache.componentName}()\n`;
         }
+        
+        // 应用 Instance 的布局约束覆盖（Fill Container 等）
+        code += applyInstanceLayoutConstraints(instance, parent as FrameNode, `${indent}    `);
       }
     }
   } else if (node.type === 'FRAME') {
@@ -1493,7 +1496,45 @@ function applyFrameConstraints(node: FrameNode, indent: string): string {
   return constraints;
 }
 
-// ==================== 辅助函数 ====================
+// 应用 Instance 的布局约束覆盖（Fill Container 等）
+function applyInstanceLayoutConstraints(instance: InstanceNode, parent: FrameNode, indent: string): string {
+  let constraints = '';
+  
+  if (!parent || !parent.layoutMode || parent.layoutMode === 'NONE') {
+    return constraints;
+  }
+  
+  const parentLayoutMode = parent.layoutMode;
+  const isHorizontal = parentLayoutMode === 'HORIZONTAL';
+  
+  // 检查 Instance 的布局约束
+  // layoutGrow: 0 = Fixed/Hug, 1 = Fill
+  // layoutAlign: 对齐方式
+  
+  // 主轴方向（水平容器的宽度/垂直容器的高度）
+  if (instance.layoutGrow === 1) {
+    // Fill Container
+    const dimension = isHorizontal ? 'maxWidth' : 'maxHeight';
+    constraints += `${indent}.frame(${dimension}: .infinity)\n`;
+  } else if (instance.layoutGrow === 0) {
+    // Fixed - 使用实际尺寸
+    const dimension = isHorizontal ? 'width' : 'height';
+    const size = isHorizontal ? instance.width : instance.height;
+    constraints += `${indent}.frame(${dimension}: ${size})\n`;
+  }
+  
+  // 交叉轴方向（水平容器的高度/垂直容器的宽度）
+  // 检查 layoutAlign 来确定是否 Fill
+  if (instance.layoutAlign === 'STRETCH') {
+    // Fill Container 在交叉轴
+    const dimension = isHorizontal ? 'maxHeight' : 'maxWidth';
+    constraints += `${indent}.frame(${dimension}: .infinity)\n`;
+  }
+  
+  return constraints;
+}
+
+// ====================
 
 function getAlignment(node: FrameNode): string {
   if (node.layoutMode === 'HORIZONTAL') {
