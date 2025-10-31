@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      padding: 16px;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      font-size: 12px;
+      background: #ffffff;
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+    h2 {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 600;
+    }
+    .version {
+      font-size: 10px;
+      color: #999;
+      font-weight: 400;
+    }
+    .info {
+      padding: 12px;
+      background: #f0f0f0;
+      border-radius: 4px;
+      margin-bottom: 12px;
+      font-size: 11px;
+      color: #666;
+    }
+    .code-container {
+      margin-bottom: 12px;
+      border: 1px solid #ddd;
+      border-radius: 4px;
+      overflow: hidden;
+      background: #fafafa;
+    }
+    #code {
+      width: 100%;
+      height: 300px;
+      padding: 12px;
+      border: none;
+      font-family: 'SF Mono', Monaco, Consolas, monospace;
+      font-size: 11px;
+      line-height: 1.5;
+      background: #fafafa;
+      color: #333;
+      resize: vertical;
+      tab-size: 4;
+      white-space: pre;
+      overflow-wrap: normal;
+      overflow-x: auto;
+    }
+    #code::selection {
+      background: #b3d4fc;
+    }
+    #highlighted {
+      display: none;
+      margin: 0;
+      padding: 12px;
+      height: 300px;
+      overflow: auto;
+      font-family: 'SF Mono', Monaco, Consolas, monospace;
+      font-size: 11px;
+      line-height: 1.5;
+      background: #fafafa;
+      white-space: pre;
+      word-wrap: normal;
+    }
+    /* Swift 语法高亮样式 */
+    .hl-keyword { color: #ad3da4; font-weight: 600; }
+    .hl-type { color: #5c2699; font-weight: 600; }
+    .hl-string { color: #d12f1b; }
+    .hl-number { color: #1c00cf; }
+    .hl-comment { color: #5d6c79; font-style: italic; }
+    .hl-function { color: #326d74; }
+    .hl-property { color: #3e8087; }
+    .hl-plain { color: #333; }
+    .button-group {
+      display: flex;
+      gap: 8px;
+    }
+    button {
+      flex: 1;
+      padding: 10px 16px;
+      background: #18A0FB;
+      color: white;
+      border: none;
+      border-radius: 4px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    button:hover {
+      background: #1591e6;
+    }
+    button:active {
+      background: #1380cc;
+    }
+    button.secondary {
+      background: #ffffff;
+      color: #333;
+      border: 1px solid #ddd;
+    }
+    button.secondary:hover {
+      background: #f5f5f5;
+    }
+    .status {
+      margin-top: 8px;
+      padding: 8px;
+      border-radius: 4px;
+      font-size: 11px;
+      display: none;
+    }
+    .status.success {
+      background: #e6f7ed;
+      color: #0d7d3a;
+      display: block;
+    }
+    .status.error {
+      background: #ffe6e6;
+      color: #c62828;
+      display: block;
+    }
+    .option-group {
+      margin-bottom: 16px;
+      padding: 12px;
+      background: #f9f9f9;
+      border-radius: 6px;
+    }
+    .option-label {
+      display: block;
+      font-weight: 600;
+      margin-bottom: 8px;
+      font-size: 12px;
+      color: #333;
+    }
+    .radio-group {
+      display: flex;
+      gap: 16px;
+    }
+    .radio-option {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      font-size: 12px;
+    }
+    .radio-option input[type="radio"] {
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h2>FigSwiftUI - 高级转换</h2>
+    <span class="version">v1.3.5</span>
+  </div>
+  <div class="info">
+    ✨ 支持 Vector 节点和 Boolean Operations<br>
+    📦 选择一个或多个节点，点击生成 SwiftUI 代码
+  </div>
+  
+  <div class="option-group">
+    <label class="option-label">Icon 处理模式：</label>
+    <div class="radio-group">
+      <label class="radio-option">
+        <input type="radio" name="iconMode" value="pdf">
+        <span>Icon to PDF</span>
+      </label>
+      <label class="radio-option">
+        <input type="radio" name="iconMode" value="sf" checked>
+        <span>Icon to SF Symbol</span>
+      </label>
+    </div>
+  </div>
+  <div class="code-container">
+    <textarea id="code" placeholder="生成的 SwiftUI 代码将显示在这里..." spellcheck="false"></textarea>
+  </div>
+  <div class="button-group">
+    <button id="generate">生成代码</button>
+    <button id="copy" class="secondary">复制代码</button>
+  </div>
+  <div id="status" class="status"></div>
+
+  <script>
+    const codeTextarea = document.getElementById('code');
+    const generateBtn = document.getElementById('generate');
+    const copyBtn = document.getElementById('copy');
+    const statusDiv = document.getElementById('status');
+
+    function showStatus(message, isError = false) {
+      statusDiv.textContent = message;
+      statusDiv.className = `status ${isError ? 'error' : 'success'}`;
+      setTimeout(() => {
+        statusDiv.style.display = 'none';
+      }, 3000);
+    }
+
+    generateBtn.onclick = () => {
+      const iconMode = document.querySelector('input[name="iconMode"]:checked').value;
+      parent.postMessage({ pluginMessage: { type: 'generate', iconMode: iconMode } }, '*');
+    };
+
+    copyBtn.onclick = () => {
+      codeTextarea.select();
+      document.execCommand('copy');
+      showStatus('✓ 代码已复制到剪贴板');
+    };
+
+    window.onmessage = (event) => {
+      const msg = event.data.pluginMessage;
+      if (msg.type === 'generated') {
+        codeTextarea.value = msg.code;
+        showStatus('✓ 代码生成成功');
+      } else if (msg.type === 'error') {
+        showStatus(msg.message, true);
+      }
+    };
+  </script>
+</body>
+</html>
