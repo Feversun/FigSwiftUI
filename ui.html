@@ -3,227 +3,469 @@
 <head>
   <meta charset="utf-8">
   <style>
-    * {
-      box-sizing: border-box;
+    :root {
+      --primary: #007AFF;
+      --primary-hover: #0062CC;
+      --bg-body: #FFFFFF;
+      --bg-surface: #F5F5F7;
+      --bg-code: #F8F9FA;
+      --text-main: #1D1D1F;
+      --text-secondary: #86868B;
+      --border: #E5E5EA;
+      --success: #34C759;
+      --error: #FF3B30;
+      --radius-s: 8px;
+      --radius-m: 12px;
+      --radius-l: 16px;
+      --shadow-sm: 0 1px 3px rgba(0,0,0,0.05);
+      --shadow-md: 0 4px 12px rgba(0,0,0,0.08);
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      --font-mono: 'SF Mono', 'Menlo', 'Monaco', 'Courier New', monospace;
     }
+
+    * { box-sizing: border-box; -webkit-font-smoothing: antialiased; }
+
     body {
       margin: 0;
-      padding: 16px;
-      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-      font-size: 12px;
-      background: #ffffff;
+      padding: 20px;
+      font-family: var(--font-sans);
+      background: var(--bg-body);
+      color: var(--text-main);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
     }
-    .header {
+
+    /* Header */
+    header {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      margin-bottom: 12px;
+      margin-bottom: 20px;
+      flex-shrink: 0;
     }
-    h2 {
-      margin: 0;
-      font-size: 14px;
+    h1 {
+      font-size: 18px;
       font-weight: 600;
+      margin: 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
     }
     .version {
-      font-size: 10px;
-      color: #999;
-      font-weight: 400;
-    }
-    .info {
-      padding: 12px;
-      background: #f0f0f0;
-      border-radius: 4px;
-      margin-bottom: 12px;
       font-size: 11px;
-      color: #666;
-    }
-    .code-container {
-      margin-bottom: 12px;
-      border: 1px solid #ddd;
+      color: var(--text-secondary);
+      background: var(--bg-surface);
+      padding: 2px 6px;
       border-radius: 4px;
+      font-weight: 500;
+    }
+
+    /* Tabs (Segmented Control) */
+    .tabs-container {
+      background: var(--bg-surface);
+      padding: 3px;
+      border-radius: var(--radius-m);
+      display: flex;
+      position: relative;
+      margin-bottom: 24px;
+      flex-shrink: 0;
+    }
+    .tab {
+      flex: 1;
+      text-align: center;
+      padding: 8px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      cursor: pointer;
+      z-index: 2;
+      transition: color 0.2s ease;
+      user-select: none;
+    }
+    .tab.active {
+      color: var(--text-main);
+      font-weight: 600;
+    }
+    .tab-indicator {
+      position: absolute;
+      top: 3px;
+      bottom: 3px;
+      left: 3px;
+      width: calc(50% - 3px);
+      background: #fff;
+      border-radius: 9px;
+      box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+      transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+      z-index: 1;
+    }
+
+    /* Content Area */
+    .content-wrapper {
+      flex: 1;
+      position: relative;
       overflow: hidden;
-      background: #fafafa;
     }
-    #code {
+    .tab-content {
+      position: absolute;
+      top: 0;
+      left: 0;
       width: 100%;
-      height: 300px;
-      padding: 12px;
-      border: none;
-      font-family: 'SF Mono', Monaco, Consolas, monospace;
-      font-size: 11px;
+      height: 100%;
+      opacity: 0;
+      transform: translateX(20px);
+      transition: opacity 0.3s ease, transform 0.3s ease;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+    }
+    .tab-content.active {
+      opacity: 1;
+      transform: translateX(0);
+      pointer-events: all;
+    }
+
+    /* Info Box */
+    .info-box {
+      font-size: 12px;
+      color: var(--text-secondary);
+      margin-bottom: 16px;
       line-height: 1.5;
-      background: #fafafa;
-      color: #333;
-      resize: vertical;
-      tab-size: 4;
-      white-space: pre;
-      overflow-wrap: normal;
-      overflow-x: auto;
-    }
-    #code::selection {
-      background: #b3d4fc;
-    }
-    #highlighted {
-      display: none;
-      margin: 0;
-      padding: 12px;
-      height: 300px;
-      overflow: auto;
-      font-family: 'SF Mono', Monaco, Consolas, monospace;
-      font-size: 11px;
-      line-height: 1.5;
-      background: #fafafa;
-      white-space: pre;
-      word-wrap: normal;
-    }
-    /* Swift 语法高亮样式 */
-    .hl-keyword { color: #ad3da4; font-weight: 600; }
-    .hl-type { color: #5c2699; font-weight: 600; }
-    .hl-string { color: #d12f1b; }
-    .hl-number { color: #1c00cf; }
-    .hl-comment { color: #5d6c79; font-style: italic; }
-    .hl-function { color: #326d74; }
-    .hl-property { color: #3e8087; }
-    .hl-plain { color: #333; }
-    .button-group {
       display: flex;
       gap: 8px;
     }
-    button {
-      flex: 1;
-      padding: 10px 16px;
-      background: #18A0FB;
-      color: white;
-      border: none;
-      border-radius: 4px;
-      font-size: 12px;
-      font-weight: 500;
-      cursor: pointer;
-    }
-    button:hover {
-      background: #1591e6;
-    }
-    button:active {
-      background: #1380cc;
-    }
-    button.secondary {
-      background: #ffffff;
-      color: #333;
-      border: 1px solid #ddd;
-    }
-    button.secondary:hover {
-      background: #f5f5f5;
-    }
-    .status {
-      margin-top: 8px;
-      padding: 8px;
-      border-radius: 4px;
-      font-size: 11px;
-      display: none;
-    }
-    .status.success {
-      background: #e6f7ed;
-      color: #0d7d3a;
-      display: block;
-    }
-    .status.error {
-      background: #ffe6e6;
-      color: #c62828;
-      display: block;
-    }
-    .option-group {
+    .info-icon { color: var(--primary); }
+
+    /* Options (Pills) */
+    .options-group {
       margin-bottom: 16px;
-      padding: 12px;
-      background: #f9f9f9;
-      border-radius: 6px;
     }
-    .option-label {
-      display: block;
+    .label {
+      font-size: 12px;
       font-weight: 600;
       margin-bottom: 8px;
-      font-size: 12px;
-      color: #333;
+      display: block;
+      color: var(--text-main);
     }
-    .radio-group {
+    .pill-group {
       display: flex;
-      gap: 16px;
+      gap: 8px;
     }
-    .radio-option {
+    .pill {
+      padding: 6px 12px;
+      background: var(--bg-surface);
+      border: 1px solid transparent;
+      border-radius: var(--radius-s);
+      font-size: 12px;
+      cursor: pointer;
+      transition: all 0.2s;
+      color: var(--text-secondary);
+    }
+    .pill:hover { background: #EDEDF0; }
+    .pill.selected {
+      background: #E5F1FF;
+      color: var(--primary);
+      border-color: rgba(0,122,255,0.2);
+      font-weight: 500;
+    }
+
+    /* Code Editor */
+    .editor-container {
+      flex: 1;
+      background: var(--bg-code);
+      border-radius: var(--radius-m);
+      border: 1px solid var(--border);
+      position: relative;
+      margin-bottom: 16px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .editor-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--border);
+      background: #fff;
+    }
+    .editor-title { font-size: 11px; color: var(--text-secondary); font-weight: 500; }
+    .editor-actions { display: flex; gap: 4px; }
+    
+    .icon-btn {
+      background: none;
+      border: none;
+      padding: 4px;
+      cursor: pointer;
+      color: var(--text-secondary);
+      border-radius: 4px;
       display: flex;
       align-items: center;
-      gap: 6px;
-      cursor: pointer;
-      font-size: 12px;
+      justify-content: center;
+      transition: all 0.2s;
     }
-    .radio-option input[type="radio"] {
-      cursor: pointer;
+    .icon-btn:hover { background: var(--bg-surface); color: var(--text-main); }
+    
+    textarea {
+      flex: 1;
+      width: 100%;
+      padding: 12px;
+      border: none;
+      background: transparent;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      line-height: 1.6;
+      resize: none;
+      outline: none;
+      color: var(--text-main);
     }
+    textarea::placeholder { color: #C7C7CC; }
+
+    /* Action Buttons */
+    .actions {
+      display: flex;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+    .btn {
+      flex: 1;
+      height: 40px;
+      border: none;
+      border-radius: var(--radius-s);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: all 0.2s;
+    }
+    .btn-primary {
+      background: var(--primary);
+      color: white;
+      box-shadow: 0 2px 8px rgba(0,122,255,0.25);
+    }
+    .btn-primary:hover { background: var(--primary-hover); transform: translateY(-1px); }
+    .btn-primary:active { transform: translateY(0); }
+    
+    .btn-secondary {
+      background: var(--bg-surface);
+      color: var(--text-main);
+    }
+    .btn-secondary:hover { background: #E5E5EA; }
+
+    /* Toast Notification */
+    .toast-container {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%) translateY(100px);
+      background: #333;
+      color: white;
+      padding: 10px 20px;
+      border-radius: 20px;
+      font-size: 13px;
+      font-weight: 500;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+      opacity: 0;
+      transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+      z-index: 100;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .toast-container.show {
+      transform: translateX(-50%) translateY(0);
+      opacity: 1;
+    }
+    .toast-container.error { background: var(--error); }
+    .toast-container.success { background: #333; } /* Minimal success look */
+
+    /* Icons */
+    svg { width: 16px; height: 16px; fill: currentColor; }
   </style>
 </head>
 <body>
-  <div class="header">
-    <h2>FigSwiftUI - 高级转换</h2>
-    <span class="version">v1.4.0</span>
+
+  <header>
+    <h1>
+      <svg viewBox="0 0 24 24" style="color: var(--primary);">
+        <path d="M12 2L2 7l10 5 10-5-10-5zm0 9l2.5-1.25L12 8.5l-2.5 1.25L12 11zm0 2.5l-5-2.5-5 2.5L12 22l10-8.5-5-2.5-5 2.5z"/> 
+        <!-- Generic Logo placeholder -->
+      </svg>
+      FigSwiftUI
+      <span class="version">v2.0</span>
+    </h1>
+  </header>
+
+  <div class="tabs-container">
+    <div class="tab-indicator"></div>
+    <div class="tab active" data-tab="figma-to-swiftui" onclick="switchTab('figma-to-swiftui')">Figma → SwiftUI</div>
+    <div class="tab" data-tab="swiftui-to-figma" onclick="switchTab('swiftui-to-figma')">SwiftUI → Figma</div>
   </div>
-  <div class="info">
-    ✨ 支持 Vector 节点和 Boolean Operations<br>
-    📦 选择一个或多个节点，点击生成 SwiftUI 代码
-  </div>
-  
-  <div class="option-group">
-    <label class="option-label">Icon 处理模式：</label>
-    <div class="radio-group">
-      <label class="radio-option">
-        <input type="radio" name="iconMode" value="pdf">
-        <span>Icon to PDF</span>
-      </label>
-      <label class="radio-option">
-        <input type="radio" name="iconMode" value="sf" checked>
-        <span>Icon to SF Symbol</span>
-      </label>
+
+  <div class="content-wrapper">
+    <!-- Figma to SwiftUI -->
+    <div id="figma-to-swiftui" class="tab-content active">
+      <div class="info-box">
+        <div class="info-icon">💡</div>
+        <div>Select layers to generate SwiftUI code. Supports vectors & boolean ops.</div>
+      </div>
+
+      <div class="options-group">
+        <span class="label">Icon Mode</span>
+        <div class="pill-group">
+          <div class="pill" onclick="selectIconMode('pdf', this)">PDF Asset</div>
+          <div class="pill selected" onclick="selectIconMode('sf', this)">SF Symbol</div>
+        </div>
+      </div>
+
+      <div class="editor-container">
+        <div class="editor-header">
+          <span class="editor-title">Generated Code</span>
+          <div class="editor-actions">
+            <button class="icon-btn" onclick="copyCode()" title="Copy">
+              <svg viewBox="0 0 24 24"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>
+            </button>
+          </div>
+        </div>
+        <textarea id="code-output" placeholder="Select a Figma layer and click Generate..." spellcheck="false"></textarea>
+      </div>
+
+      <div class="actions">
+        <button class="btn btn-primary" onclick="generateCode()">
+          <svg viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V5h14v14zM7 10h2v7h-2zm4-3h2v10h-2zm4 6h2v4h-2z"/></svg>
+          Generate Code
+        </button>
+      </div>
+    </div>
+
+    <!-- SwiftUI to Figma -->
+    <div id="swiftui-to-figma" class="tab-content">
+      <div class="info-box">
+        <div class="info-icon">🎨</div>
+        <div>Paste SwiftUI code to generate Figma layers automatically.</div>
+      </div>
+
+      <div class="editor-container" style="flex:1; margin-bottom: 16px;">
+         <div class="editor-header">
+          <span class="editor-title">Input Code</span>
+          <div class="editor-actions">
+             <button class="icon-btn" onclick="clearInput()" title="Clear">
+              <svg viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+            </button>
+          </div>
+        </div>
+        <textarea id="swiftui-input" placeholder="Paste SwiftUI code here..." spellcheck="false"></textarea>
+      </div>
+
+      <div class="actions">
+        <button class="btn btn-primary" onclick="generateFigma()">
+          <svg viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
+          Render to Figma
+        </button>
+      </div>
     </div>
   </div>
-  <div class="code-container">
-    <textarea id="code" placeholder="生成的 SwiftUI 代码将显示在这里..." spellcheck="false"></textarea>
+
+  <div id="toast" class="toast-container">
+    <span id="toast-icon">✓</span>
+    <span id="toast-message">Success</span>
   </div>
-  <div class="button-group">
-    <button id="generate">生成代码</button>
-    <button id="copy" class="secondary">复制代码</button>
-  </div>
-  <div id="status" class="status"></div>
 
   <script>
-    const codeTextarea = document.getElementById('code');
-    const generateBtn = document.getElementById('generate');
-    const copyBtn = document.getElementById('copy');
-    const statusDiv = document.getElementById('status');
+    // State
+    let currentIconMode = 'sf';
 
-    function showStatus(message, isError = false) {
-      statusDiv.textContent = message;
-      statusDiv.className = `status ${isError ? 'error' : 'success'}`;
-      setTimeout(() => {
-        statusDiv.style.display = 'none';
+    // Elements
+    const indicator = document.querySelector('.tab-indicator');
+    const toast = document.getElementById('toast');
+    const codeOutput = document.getElementById('code-output');
+    const swiftuiInput = document.getElementById('swiftui-input');
+
+    // Tabs Logic
+    function switchTab(tabId) {
+      // Update Header UI
+      document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+      document.querySelector(`[data-tab="${tabId}"]`).classList.add('active');
+
+      // Update Indicator Position
+      if (tabId === 'figma-to-swiftui') {
+        indicator.style.transform = 'translateX(0)';
+      } else {
+        indicator.style.transform = 'translateX(100%)';
+      }
+
+      // Show Content
+      document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+      document.getElementById(tabId).classList.add('active');
+    }
+
+    // Icon Mode Logic
+    function selectIconMode(mode, element) {
+      currentIconMode = mode;
+      document.querySelectorAll('.pill').forEach(p => p.classList.remove('selected'));
+      element.classList.add('selected');
+    }
+
+    // Actions
+    function generateCode() {
+      parent.postMessage({ pluginMessage: { type: 'generate', iconMode: currentIconMode } }, '*');
+    }
+
+    function copyCode() {
+      if (!codeOutput.value) return;
+      codeOutput.select();
+      document.execCommand('copy');
+      showToast('Code copied to clipboard');
+    }
+
+    function generateFigma() {
+      const code = swiftuiInput.value.trim();
+      if (!code) {
+        showToast('Please enter SwiftUI code', true);
+        return;
+      }
+      parent.postMessage({ pluginMessage: { type: 'generate-figma', code: code } }, '*');
+    }
+
+    function clearInput() {
+      swiftuiInput.value = '';
+      swiftuiInput.focus();
+    }
+
+    // Toast Notification
+    let toastTimeout;
+    function showToast(message, isError = false) {
+      const toastEl = document.getElementById('toast');
+      const msgEl = document.getElementById('toast-message');
+      const iconEl = document.getElementById('toast-icon');
+
+      msgEl.textContent = message;
+      iconEl.textContent = isError ? '✕' : '✓';
+      
+      toastEl.className = 'toast-container show ' + (isError ? 'error' : 'success');
+
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => {
+        toastEl.classList.remove('show');
       }, 3000);
     }
 
-    generateBtn.onclick = () => {
-      const iconMode = document.querySelector('input[name="iconMode"]:checked').value;
-      parent.postMessage({ pluginMessage: { type: 'generate', iconMode: iconMode } }, '*');
-    };
-
-    copyBtn.onclick = () => {
-      codeTextarea.select();
-      document.execCommand('copy');
-      showStatus('✓ 代码已复制到剪贴板');
-    };
-
+    // Message Handler
     window.onmessage = (event) => {
       const msg = event.data.pluginMessage;
       if (msg.type === 'generated') {
-        codeTextarea.value = msg.code;
-        showStatus('✓ 代码生成成功');
+        codeOutput.value = msg.code;
+        showToast('SwiftUI code generated');
       } else if (msg.type === 'error') {
-        showStatus(msg.message, true);
+        showToast(msg.message, true);
+      } else if (msg.type === 'figma-generated') {
+        showToast('Figma layers created');
+      } else if (msg.type === 'figma-error') {
+        showToast(msg.message, true);
       }
     };
   </script>

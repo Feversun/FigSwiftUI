@@ -48,6 +48,24 @@ figma.ui.onmessage = (msg) => {
       });
       console.error(error);
     }
+  } else if (msg.type === 'generate-figma') {
+    (async () => {
+      try {
+        console.log('Starting SwiftUI to Figma conversion...');
+        const swiftUICode = msg.code;
+        await generateFigmaFromSwiftUI(swiftUICode);
+        console.log('Conversion completed successfully');
+        figma.ui.postMessage({
+          type: 'figma-generated'
+        });
+      } catch (error) {
+        console.error('Conversion failed:', error);
+        figma.ui.postMessage({
+          type: 'figma-error',
+          message: `❌ 生成失败: ${error.message || error.toString()}`
+        });
+      }
+    })();
   }
 };
 
@@ -1786,4 +1804,982 @@ function generatePolygonPath(node: any): string {
 function generateLinePath(node: any): string {
   return `        path.move(to: CGPoint(x: 0, y: 0))\n` +
          `        path.addLine(to: CGPoint(x: ${node.width}, y: ${node.height}))\n`;
+}
+
+// ==================== SwiftUI to Figma 转换 ====================
+
+async function generateFigmaFromSwiftUI(swiftUICode: string) {
+  console.log('Parsing SwiftUI code...');
+  console.log('Code length:', swiftUICode.length);
+  
+  // 加载默认字体
+  await figma.loadFontAsync({ family: 'Inter', style: 'Regular' });
+  console.log('Font loaded');
+  
+  // 解析 SwiftUI 代码，构建 AST
+  const ast = parseSwiftUIToAST(swiftUICode);
+  
+  console.log('AST parsed:', ast);
+  
+  if (!ast || ast.views.length === 0) {
+    throw new Error('未能解析 SwiftUI 代码，请检查代码格式');
+  }
+  
+  // 从 AST 生成 Figma 节点树
+  const rootNodes: SceneNode[] = [];
+  
+  console.log('Building Figma nodes from AST...');
+  console.log('Total views to process:', ast.views.length);
+  ast.views.forEach((view, index) => {
+    console.log(`\n=== Processing view ${index + 1}/${ast.views.length}: ${view.name} ===`);
+    console.log('View body:', JSON.stringify(view.body, null, 2));
+    try {
+      const node = buildFigmaNodeTree(view);
+      if (node) {
+        rootNodes.push(node);
+        console.log('✓ Node created:', node.name, 'type:', node.type);
+        if ('children' in node) {
+          console.log('  Children count:', (node as any).children.length);
+        }
+      } else {
+        console.warn('✗ Failed to create node for view:', view.name);
+      }
+    } catch (e) {
+      console.error('Error building node:', e);
+      throw e;
+    }
+  });
+  
+  if (rootNodes.length === 0) {
+    throw new Error('未能生成任何 Figma 节点');
+  }
+  
+  // 添加到画布并选中
+  rootNodes.forEach(node => {
+    figma.currentPage.appendChild(node);
+  });
+  
+  figma.currentPage.selection = rootNodes;
+  figma.viewport.scrollAndZoomIntoView(rootNodes);
+}
+
+// 解析 SwiftUI 代码为 AST
+function parseSwiftUIToAST(code: string): any {
+  // 提取所有 struct 定义
+  const structRegex = /struct\s+(\w+):\s*View\s*\{[\s\S]*?var\s+body:\s*some\s+View\s*\{([\s\S]*?)\}\s*\}/g;
+  const structs: any[] = [];
+  let match;
+  
+  while ((match = structRegex.exec(code)) !== null) {
+    const structName = match[1];
+    const bodyContent = match[2];
+    
+    structs.push({
+      name: structName,
+      body: parseViewBody(bodyContent, structName)
+    });
+  }
+  
+  return {
+    views: structs
+  };
+}
+
+// 解析视图 body
+function parseViewBody(bodyCode: string, structName: string): any {
+  bodyCode = bodyCode.trim();
+  
+  // 移除注释
+  bodyCode = removeComments(bodyCode);
+  
+  // 解析 VStack/HStack/ZStack
+  const stackMatch = extractStack(bodyCode);
+  if (stackMatch) {
+    const stackType = stackMatch.type;
+    const params = parseStackParams(stackMatch.params);
+    const content = stackMatch.content;
+    
+    return {
+      type: stackType,
+      name: structName,
+      params: params,
+      children: parseStackChildren(content)
+    };
+  }
+  
+  // 解析 Text
+  const textMatch = bodyCode.match(/^Text\("([^"]+)"\)/);
+  if (textMatch) {
+    const modifiers = parseModifiers(bodyCode);
+    return {
+      type: 'Text',
+      name: structName,
+      content: textMatch[1],
+      modifiers: modifiers
+    };
+  }
+  
+  // 解析 Rectangle
+  if (bodyCode.match(/^Rectangle\(\)/)) {
+    const modifiers = parseModifiers(bodyCode);
+    return {
+      type: 'Rectangle',
+      name: structName,
+      modifiers: modifiers
+    };
+  }
+  
+  // 解析 RoundedRectangle
+  const roundedRectMatch = bodyCode.match(/^RoundedRectangle\(cornerRadius:\s*([\d.]+)\)/);
+  if (roundedRectMatch) {
+    const modifiers = parseModifiers(bodyCode);
+    return {
+      type: 'RoundedRectangle',
+      name: structName,
+      cornerRadius: parseFloat(roundedRectMatch[1]),
+      modifiers: modifiers
+    };
+  }
+  
+  // 解析 Circle/Ellipse
+  if (bodyCode.match(/^Circle\(\)/)) {
+    const modifiers = parseModifiers(bodyCode);
+    return {
+      type: 'Circle',
+      name: structName,
+      modifiers: modifiers
+    };
+  }
+  
+  if (bodyCode.match(/^Ellipse\(\)/)) {
+    const modifiers = parseModifiers(bodyCode);
+    return {
+      type: 'Ellipse',
+      name: structName,
+      modifiers: modifiers
+    };
+  }
+  
+  // 解析自定义组件引用（例如：MyButton()）
+  const customViewMatch = bodyCode.match(/^(\w+)\(\)/);
+  if (customViewMatch) {
+    return {
+      type: 'CustomView',
+      name: customViewMatch[1],
+      modifiers: parseModifiers(bodyCode)
+    };
+  }
+  
+  return null;
+}
+
+// 解析 Stack 参数
+function parseStackParams(paramsStr: string): any {
+  const params: any = {};
+  
+  // 解析 alignment
+  const alignmentMatch = paramsStr.match(/alignment:\s*\.(\w+)/);
+  if (alignmentMatch) {
+    params.alignment = alignmentMatch[1];
+  }
+  
+  // 解析 spacing
+  const spacingMatch = paramsStr.match(/spacing:\s*([\d.]+)/);
+  if (spacingMatch) {
+    params.spacing = parseFloat(spacingMatch[1]);
+  }
+  
+  return params;
+}
+
+// 移除注释
+function removeComments(code: string): string {
+  // 移除单行注释
+  return code.split('\n').map(line => {
+    const commentIndex = line.indexOf('//');
+    if (commentIndex !== -1) {
+      return line.substring(0, commentIndex);
+    }
+    return line;
+  }).join('\n');
+}
+
+// 提取 modifier（支持括号嵌套）
+function extractModifier(code: string): { modifier: string; length: number } | null {
+  // 跳过开头的空白
+  let startWhitespace = 0;
+  while (startWhitespace < code.length && /\s/.test(code[startWhitespace])) {
+    startWhitespace++;
+  }
+  
+  if (startWhitespace >= code.length || code[startWhitespace] !== '.') {
+    return null;
+  }
+  
+  // 匹配 .modifierName(
+  const remaining = code.substring(startWhitespace);
+  const nameMatch = remaining.match(/^\.([\w]+)\(/);
+  if (!nameMatch) return null;
+  
+  const modifierName = nameMatch[1];
+  let i = nameMatch[0].length; // 从开括号后开始
+  let parenCount = 1;
+  
+  // 找到匹配的右括号
+  while (i < remaining.length && parenCount > 0) {
+    if (remaining[i] === '(') parenCount++;
+    if (remaining[i] === ')') parenCount--;
+    i++;
+  }
+  
+  if (parenCount !== 0) return null;
+  
+  const fullModifier = remaining.substring(0, i);
+  
+  return {
+    modifier: fullModifier,
+    length: startWhitespace + i
+  };
+}
+
+// 提取 Stack 结构（支持嵌套）
+function extractStack(code: string): { type: string; params: string; content: string } | null {
+  const stackRegex = /^(VStack|HStack|ZStack|TabView|NavigationStack)\s*(?:\(([^)]*)\))?\s*\{/;
+  const match = code.match(stackRegex);
+  
+  if (!match) return null;
+  
+  const type = match[1];
+  const params = match[2] || '';
+  
+  // 找到匹配的右花括号
+  const startIndex = code.indexOf('{');
+  let braceCount = 1;
+  let endIndex = startIndex + 1;
+  
+  while (endIndex < code.length && braceCount > 0) {
+    if (code[endIndex] === '{') braceCount++;
+    if (code[endIndex] === '}') braceCount--;
+    endIndex++;
+  }
+  
+  const content = code.substring(startIndex + 1, endIndex - 1);
+  
+  console.log(`extractStack: type=${type}, content length=${content.length}`);
+  if (content.length < 200) {
+    console.log('Full content:', content);
+  } else {
+    console.log('Content preview:', content.substring(0, 100), '...');
+  }
+  
+  return { type, params, content };
+}
+
+// 解析 Stack 子元素
+function parseStackChildren(content: string): any[] {
+  console.log('parseStackChildren called, content length:', content.length);
+  console.log('First 100 chars:', content.substring(0, 100));
+  
+  const children: any[] = [];
+  content = content.trim();
+  
+  let i = 0;
+  let iterations = 0;
+  const maxIterations = 1000; // 防止死循环
+  
+  while (i < content.length) {
+    iterations++;
+    if (iterations > maxIterations) {
+      console.error('Parsing exceeded max iterations, breaking...');
+      console.error('Current index:', i, 'Content length:', content.length);
+      console.error('Remaining content:', content.substring(i, Math.min(i + 100, content.length)));
+      console.error('Children parsed so far:', children.length);
+      break;
+    }
+    
+    const startI = i; // 记录本次循环开始的位置
+    
+    // 跳过空白
+    while (i < content.length && /\s/.test(content[i])) {
+      i++;
+    }
+    
+    if (i >= content.length) break;
+    
+    // 解析嵌套的 Stack
+    const nestedStackMatch = extractStack(content.substring(i));
+    if (nestedStackMatch) {
+      console.log('Found nested stack at index', i, 'type:', nestedStackMatch.type);
+      
+      const child: any = {
+        type: nestedStackMatch.type,
+        params: parseStackParams(nestedStackMatch.params),
+        children: parseStackChildren(nestedStackMatch.content),
+        modifiers: []
+      };
+      
+      // 计算完整的 Stack 长度（包括头部和大括号）
+      const stackStart = content.substring(i).indexOf(nestedStackMatch.type);
+      const bracketStart = content.substring(i).indexOf('{');
+      let braceCount = 1;
+      let endPos = bracketStart + 1;
+      
+      while (endPos < content.substring(i).length && braceCount > 0) {
+        if (content[i + endPos] === '{') braceCount++;
+        if (content[i + endPos] === '}') braceCount--;
+        endPos++;
+      }
+      
+      console.log('Stack length:', endPos, 'moving index from', i, 'to', i + endPos);
+      i += endPos;
+      
+      console.log('After nested stack, index:', i, 'remaining:', content.length - i);
+      
+      // 收集 modifiers
+      while (i < content.length && content.substring(i).trim().startsWith('.')) {
+        const prevI = i;
+        const result = extractModifier(content.substring(i));
+        if (result && result.length > 0) {
+          child.modifiers.push(result.modifier);
+          i += result.length;
+        } else {
+          break;
+        }
+        // 防止死循环
+        if (i === prevI) {
+          console.warn('Modifier extraction not advancing, breaking');
+          break;
+        }
+      }
+      
+      children.push(child);
+      continue;
+    }
+    
+    // 解析 Text
+    const textMatch = content.substring(i).match(/^Text\("([^"]+)"\)/);
+    if (textMatch) {
+      const child: any = {
+        type: 'Text',
+        content: textMatch[1],
+        modifiers: []
+      };
+      
+      i += textMatch[0].length;
+      
+      // 收集后续的 modifier
+      while (i < content.length && content.substring(i).trim().startsWith('.')) {
+        const prevI = i;
+        const result = extractModifier(content.substring(i));
+        if (result && result.length > 0) {
+          child.modifiers.push(result.modifier);
+          i += result.length;
+        } else {
+          break;
+        }
+        // 防止死循环
+        if (i === prevI) {
+          console.warn('Modifier extraction not advancing, breaking');
+          break;
+        }
+      }
+      
+      children.push(child);
+      continue;
+    }
+    
+    // 解析 Rectangle
+    if (content.substring(i).match(/^Rectangle\(\)/)) {
+      const child: any = {
+        type: 'Rectangle',
+        modifiers: []
+      };
+      
+      i += 'Rectangle()'.length;
+      
+      while (i < content.length && content.substring(i).trim().startsWith('.')) {
+        const result = extractModifier(content.substring(i));
+        if (result) {
+          child.modifiers.push(result.modifier);
+          i += result.length;
+        } else {
+          break;
+        }
+      }
+      
+      children.push(child);
+      continue;
+    }
+    
+    // 解析 RoundedRectangle
+    const roundedMatch = content.substring(i).match(/^RoundedRectangle\(cornerRadius:\s*([\d.]+)\)/);
+    if (roundedMatch) {
+      const child: any = {
+        type: 'RoundedRectangle',
+        cornerRadius: parseFloat(roundedMatch[1]),
+        modifiers: []
+      };
+      
+      i += roundedMatch[0].length;
+      
+      while (i < content.length && content.substring(i).trim().startsWith('.')) {
+        const prevI = i;
+        const result = extractModifier(content.substring(i));
+        if (result && result.length > 0) {
+          child.modifiers.push(result.modifier);
+          i += result.length;
+        } else {
+          break;
+        }
+        if (i === prevI) {
+          console.warn('Modifier extraction not advancing, breaking');
+          break;
+        }
+      }
+      
+      children.push(child);
+      continue;
+    }
+    
+    // 解析 Circle
+    if (content.substring(i).match(/^Circle\(\)/)) {
+      const child: any = {
+        type: 'Circle',
+        modifiers: []
+      };
+      
+      i += 'Circle()'.length;
+      
+      while (i < content.length && content.substring(i).trim().startsWith('.')) {
+        const prevI = i;
+        const result = extractModifier(content.substring(i));
+        if (result && result.length > 0) {
+          child.modifiers.push(result.modifier);
+          i += result.length;
+        } else {
+          break;
+        }
+        if (i === prevI) {
+          console.warn('Modifier extraction not advancing, breaking');
+          break;
+        }
+      }
+      
+      children.push(child);
+      continue;
+    }
+    
+    // 解析 Image
+    const imageMatch = content.substring(i).match(/^Image\(systemName:\s*"([^"]+)"\)/);
+    if (imageMatch) {
+      const child: any = {
+        type: 'Image',
+        systemName: imageMatch[1],
+        modifiers: []
+      };
+      
+      i += imageMatch[0].length;
+      
+      while (i < content.length && content.substring(i).trim().startsWith('.')) {
+        const prevI = i;
+        const result = extractModifier(content.substring(i));
+        if (result && result.length > 0) {
+          child.modifiers.push(result.modifier);
+          i += result.length;
+        } else {
+          break;
+        }
+        if (i === prevI) {
+          console.warn('Modifier extraction not advancing, breaking');
+          break;
+        }
+      }
+      
+      children.push(child);
+      continue;
+    }
+    
+    // 解析 Spacer
+    if (content.substring(i).match(/^Spacer\(\)/)) {
+      children.push({ type: 'Spacer' });
+      i += 'Spacer()'.length;
+      continue;
+    }
+    
+    // 解析自定义组件引用（如 DevicePic(), PhotoCard() 等）
+    const customViewMatch = content.substring(i).match(/^([A-Z]\w*)\(\)/);
+    if (customViewMatch) {
+      const child: any = {
+        type: 'CustomView',
+        name: customViewMatch[1],
+        modifiers: []
+      };
+      
+      i += customViewMatch[0].length;
+      
+      // 收集 modifiers
+      while (i < content.length && content.substring(i).trim().startsWith('.')) {
+        const prevI = i;
+        const result = extractModifier(content.substring(i));
+        if (result && result.length > 0) {
+          child.modifiers.push(result.modifier);
+          i += result.length;
+        } else {
+          break;
+        }
+        if (i === prevI) {
+          console.warn('Modifier extraction not advancing, breaking');
+          break;
+        }
+      }
+      
+      children.push(child);
+      continue;
+    }
+    
+    // 跳过不识别的内容（ForEach 等）
+    i++;
+    
+    // 检查本次循环是否推进了索引
+    if (i === startI) {
+      console.error('Loop iteration did not advance index at position', i);
+      console.error('Character:', content[i]);
+      i = startI + 1; // 强制推进
+    }
+  }
+  
+  return children;
+}
+
+// 解析修饰符
+function parseModifiers(code: string): any[] {
+  const modifiers: any[] = [];
+  const modifierRegex = /\.(\w+)\(([^)]*)\)/g;
+  let match;
+  
+  while ((match = modifierRegex.exec(code)) !== null) {
+    modifiers.push({
+      name: match[1],
+      params: match[2]
+    });
+  }
+  
+  return modifiers;
+}
+
+// 从 AST 构建 Figma 节点树
+function buildFigmaNodeTree(view: any): SceneNode | null {
+  if (!view || !view.body) {
+    return null;
+  }
+  
+  const body = view.body;
+  
+  // 创建对应的 Figma 节点
+  let node: SceneNode | null = null;
+  
+  switch (body.type) {
+    case 'VStack':
+    case 'HStack':
+    case 'ZStack':
+      node = createStackFromAST(body);
+      break;
+    
+    case 'Text':
+      node = createTextFromAST(body);
+      break;
+    
+    case 'Rectangle':
+      node = createRectangleFromAST(body);
+      break;
+    
+    case 'RoundedRectangle':
+      node = createRoundedRectangleFromAST(body);
+      break;
+    
+    case 'Circle':
+      node = createCircleFromAST(body);
+      break;
+    
+    case 'Ellipse':
+      node = createEllipseFromAST(body);
+      break;
+    
+    case 'Image':
+      node = createImageFromAST(body);
+      break;
+    
+    case 'NavigationStack':
+    case 'TabView':
+      // 特殊容器，当作 Stack 处理
+      node = createStackFromAST(body);
+      break;
+    
+    default:
+      return null;
+  }
+  
+  // 设置节点名称为 struct 名称
+  if (node && body.name) {
+    node.name = body.name;
+  }
+  
+  return node;
+}
+
+// 从 AST 创建 Stack 节点
+function createStackFromAST(ast: any): FrameNode {
+  const frame = figma.createFrame();
+  frame.name = ast.name || ast.type;
+  
+  // 设置 Auto Layout
+  if (ast.type === 'HStack') {
+    frame.layoutMode = 'HORIZONTAL';
+  } else if (ast.type === 'VStack') {
+    frame.layoutMode = 'VERTICAL';
+  } else if (ast.type === 'ZStack') {
+    frame.layoutMode = 'NONE';
+  }
+  
+  // 应用参数
+  frame.counterAxisSizingMode = 'AUTO';
+  frame.primaryAxisSizingMode = 'AUTO';
+  frame.itemSpacing = ast.params?.spacing || 8;
+  frame.paddingLeft = 16;
+  frame.paddingRight = 16;
+  frame.paddingTop = 16;
+  frame.paddingBottom = 16;
+  frame.fills = [];
+  
+  // 递归创建子节点
+  if (ast.children && ast.children.length > 0) {
+    ast.children.forEach((child: any, index: number) => {
+      const childNode = createChildNodeFromAST(child, index);
+      if (childNode) {
+        frame.appendChild(childNode);
+      }
+    });
+  }
+  
+  // 应用修饰符
+  if (ast.modifiers) {
+    applyModifiersToNode(frame, ast.modifiers);
+  }
+  
+  return frame;
+}
+
+// 从 AST 创建子节点
+function createChildNodeFromAST(ast: any, index: number): SceneNode | null {
+  let node: SceneNode | null = null;
+  
+  switch (ast.type) {
+    case 'Text':
+      node = createTextFromAST(ast);
+      break;
+    
+    case 'Rectangle':
+      node = createRectangleFromAST(ast);
+      break;
+    
+    case 'RoundedRectangle':
+      node = createRoundedRectangleFromAST(ast);
+      break;
+    
+    case 'Circle':
+      node = createCircleFromAST(ast);
+      break;
+    
+    case 'Ellipse':
+      node = createEllipseFromAST(ast);
+      break;
+    
+    case 'Image':
+      node = createImageFromAST(ast);
+      break;
+    
+    case 'Spacer':
+      node = createSpacerFromAST(ast);
+      break;
+    
+    case 'VStack':
+    case 'HStack':
+    case 'ZStack':
+    case 'TabView':
+    case 'NavigationStack':
+      // 嵌套的 Stack
+      node = createStackFromAST(ast);
+      break;
+    
+    case 'CustomView':
+      // 自定义组件引用，创建一个占位 Frame
+      node = figma.createFrame();
+      node.name = ast.name;
+      (node as FrameNode).resize(100, 100);
+      (node as FrameNode).fills = [{ type: 'SOLID', color: { r: 0.9, g: 0.9, b: 0.9 } }];
+      break;
+  }
+  
+  // 如果没有指定名称，直接使用类型作为名称
+  if (node && !ast.name) {
+    node.name = ast.type;
+  }
+  
+  // 应用修饰符
+  if (node && ast.modifiers) {
+    applyModifiersToNode(node, ast.modifiers);
+  }
+  
+  return node;
+}
+
+// 从 AST 创建 Text 节点
+function createTextFromAST(ast: any): TextNode {
+  const textNode = figma.createText();
+  textNode.name = ast.name || 'Text';
+  textNode.characters = ast.content || '';
+  textNode.fontSize = 16;
+  textNode.fills = [{ type: 'SOLID', color: { r: 0, g: 0, b: 0 } }];
+  return textNode;
+}
+
+// 从 AST 创建 Rectangle 节点
+function createRectangleFromAST(ast: any): RectangleNode {
+  const rect = figma.createRectangle();
+  rect.name = ast.name || 'Rectangle';
+  rect.resize(100, 100);
+  rect.fills = [{ type: 'SOLID', color: { r: 0.5, g: 0.5, b: 0.5 } }];
+  return rect;
+}
+
+// 从 AST 创建 RoundedRectangle 节点
+function createRoundedRectangleFromAST(ast: any): RectangleNode {
+  const rect = figma.createRectangle();
+  rect.name = ast.name || 'RoundedRectangle';
+  rect.resize(100, 100);
+  rect.cornerRadius = ast.cornerRadius || 8;
+  rect.fills = [{ type: 'SOLID', color: { r: 0.5, g: 0.5, b: 0.5 } }];
+  return rect;
+}
+
+// 从 AST 创建 Circle 节点
+function createCircleFromAST(ast: any): EllipseNode {
+  const circle = figma.createEllipse();
+  circle.name = ast.name || 'Circle';
+  circle.resize(100, 100);
+  circle.fills = [{ type: 'SOLID', color: { r: 0.5, g: 0.5, b: 0.5 } }];
+  return circle;
+}
+
+// 从 AST 创建 Ellipse 节点
+function createEllipseFromAST(ast: any): EllipseNode {
+  const ellipse = figma.createEllipse();
+  ellipse.name = ast.name || 'Ellipse';
+  ellipse.resize(150, 100);
+  ellipse.fills = [{ type: 'SOLID', color: { r: 0.5, g: 0.5, b: 0.5 } }];
+  return ellipse;
+}
+
+// 从 AST 创建 Image 节点
+function createImageFromAST(ast: any): FrameNode {
+  const frame = figma.createFrame();
+  frame.name = ast.name || (ast.systemName ? `Image(${ast.systemName})` : 'Image');
+  frame.resize(40, 40);
+  frame.fills = [{ type: 'SOLID', color: { r: 0.8, g: 0.8, b: 0.9 } }];
+  
+  // 添加一个文本节点显示 SF Symbol 名称
+  if (ast.systemName) {
+    const text = figma.createText();
+    text.name = 'SF Symbol';
+    text.characters = ast.systemName;
+    text.fontSize = 10;
+    text.fills = [{ type: 'SOLID', color: { r: 0.3, g: 0.3, b: 0.4 } }];
+    text.textAlignHorizontal = 'CENTER';
+    text.textAlignVertical = 'CENTER';
+    text.x = 5;
+    text.y = 15;
+    frame.appendChild(text);
+  }
+  
+  return frame;
+}
+
+// 从 AST 创建 Spacer 节点
+function createSpacerFromAST(ast: any): RectangleNode {
+  const rect = figma.createRectangle();
+  rect.name = 'Spacer';
+  rect.resize(20, 20);
+  rect.fills = [];
+  rect.strokes = [{ type: 'SOLID', color: { r: 0.8, g: 0.8, b: 0.8 } }];
+  rect.strokeWeight = 1;
+  rect.dashPattern = [4, 4];
+  return rect;
+}
+
+// 应用修饰符到节点
+function applyModifiersToNode(node: SceneNode, modifiers: any[]) {
+  modifiers.forEach(mod => {
+    if (typeof mod === 'string') {
+      // 字符串格式的修饰符
+      applyStringModifier(node, mod);
+    } else if (mod.name) {
+      // 对象格式的修饰符
+      applyModifier(node, mod.name, mod.params);
+    }
+  });
+}
+
+// 应用字符串格式的修饰符
+function applyStringModifier(node: SceneNode, modifierStr: string) {
+  // 解析 .frame(width: 100, height: 50)
+  const frameMatch = modifierStr.match(/\.frame\(([^)]*)\)/);
+  if (frameMatch) {
+    const params = frameMatch[1];
+    const widthMatch = params.match(/width:\s*([\d.]+)/);
+    const heightMatch = params.match(/height:\s*([\d.]+)/);
+    
+    if (widthMatch || heightMatch) {
+      const width = widthMatch ? parseFloat(widthMatch[1]) : node.width;
+      const height = heightMatch ? parseFloat(heightMatch[1]) : node.height;
+      if ('resize' in node) {
+        node.resize(width, height);
+      }
+    }
+    return;
+  }
+  
+  // 解析 .fill(Color.red)
+  const fillMatch = modifierStr.match(/\.fill\(Color\.(\w+)\)/);
+  if (fillMatch && 'fills' in node) {
+    const color = parseSwiftUIColor(fillMatch[1]);
+    if (color) {
+      node.fills = [{ type: 'SOLID', color: color }];
+    }
+    return;
+  }
+  
+  // 解析 .foregroundColor(Color.blue)
+  const fgColorMatch = modifierStr.match(/\.foregroundColor\(Color\.(\w+)\)/);
+  if (fgColorMatch && 'fills' in node) {
+    const color = parseSwiftUIColor(fgColorMatch[1]);
+    if (color) {
+      node.fills = [{ type: 'SOLID', color: color }];
+    }
+    return;
+  }
+  
+  // 解析 .font(.system(size: 20))
+  const fontMatch = modifierStr.match(/\.font\(\.system\(size:\s*([\d.]+)/);
+  if (fontMatch && node.type === 'TEXT') {
+    (node as TextNode).fontSize = parseFloat(fontMatch[1]);
+    return;
+  }
+}
+
+// 应用修饰符
+function applyModifier(node: SceneNode, modifierName: string, params: string) {
+  switch (modifierName) {
+    case 'frame':
+      applyFrameModifier(node, params);
+      break;
+    
+    case 'fill':
+    case 'foregroundColor':
+      applyColorModifier(node, params);
+      break;
+    
+    case 'font':
+      if (node.type === 'TEXT') {
+        applyFontModifier(node as TextNode, params);
+      }
+      break;
+    
+    case 'padding':
+      if ('paddingLeft' in node) {
+        applyPaddingModifier(node as FrameNode, params);
+      }
+      break;
+  }
+}
+
+// 应用 frame 修饰符
+function applyFrameModifier(node: SceneNode, params: string) {
+  const widthMatch = params.match(/width:\s*([\d.]+)/);
+  const heightMatch = params.match(/height:\s*([\d.]+)/);
+  
+  if (widthMatch || heightMatch) {
+    const width = widthMatch ? parseFloat(widthMatch[1]) : node.width;
+    const height = heightMatch ? parseFloat(heightMatch[1]) : node.height;
+    if ('resize' in node) {
+      node.resize(width, height);
+    }
+  }
+}
+
+// 应用颜色修饰符
+function applyColorModifier(node: SceneNode, params: string) {
+  if (!('fills' in node)) return;
+  
+  // 解析 Color.xxx
+  const colorMatch = params.match(/Color\.(\w+)/);
+  if (colorMatch) {
+    const color = parseSwiftUIColor(colorMatch[1]);
+    if (color) {
+      node.fills = [{ type: 'SOLID', color: color }];
+    }
+    return;
+  }
+  
+  // 解析 Color(red: 1, green: 0, blue: 0)
+  const rgbMatch = params.match(/red:\s*([\d.]+),\s*green:\s*([\d.]+),\s*blue:\s*([\d.]+)/);
+  if (rgbMatch) {
+    node.fills = [{
+      type: 'SOLID',
+      color: {
+        r: parseFloat(rgbMatch[1]),
+        g: parseFloat(rgbMatch[2]),
+        b: parseFloat(rgbMatch[3])
+      }
+    }];
+  }
+}
+
+// 应用字体修饰符
+function applyFontModifier(node: TextNode, params: string) {
+  const sizeMatch = params.match(/size:\s*([\d.]+)/);
+  if (sizeMatch) {
+    node.fontSize = parseFloat(sizeMatch[1]);
+  }
+}
+
+// 应用 padding 修饰符
+function applyPaddingModifier(node: FrameNode, params: string) {
+  const padding = parseFloat(params) || 16;
+  node.paddingLeft = padding;
+  node.paddingRight = padding;
+  node.paddingTop = padding;
+  node.paddingBottom = padding;
+}
+
+// 解析 SwiftUI 颜色名称
+function parseSwiftUIColor(colorName: string): RGB | null {
+  const colorMap: { [key: string]: RGB } = {
+    'black': { r: 0, g: 0, b: 0 },
+    'white': { r: 1, g: 1, b: 1 },
+    'red': { r: 1, g: 0, b: 0 },
+    'green': { r: 0, g: 1, b: 0 },
+    'blue': { r: 0, g: 0, b: 1 },
+    'yellow': { r: 1, g: 1, b: 0 },
+    'orange': { r: 1, g: 0.5, b: 0 },
+    'purple': { r: 0.5, g: 0, b: 0.5 },
+    'pink': { r: 1, g: 0.75, b: 0.8 },
+    'gray': { r: 0.5, g: 0.5, b: 0.5 },
+    'cyan': { r: 0, g: 1, b: 1 },
+    'mint': { r: 0, g: 1, b: 0.8 },
+    'indigo': { r: 0.29, g: 0, b: 0.51 },
+    'teal': { r: 0, g: 0.5, b: 0.5 },
+    'brown': { r: 0.6, g: 0.4, b: 0.2 }
+  };
+  
+  return colorMap[colorName.toLowerCase()] || null;
 }

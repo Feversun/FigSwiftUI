@@ -1,7 +1,7 @@
 {
   "name": "figswiftui-advanced",
-  "version": "1.4.0",
-  "description": "Figma to SwiftUI plugin with Vector and Boolean Operations support",
+  "version": "1.5.0",
+  "description": "Figma to SwiftUI bidirectional converter with Vector and Boolean Operations support",
   "scripts": {
     "build": "tsc && cp manifest.json ui.html dist/",
     "watch": "tsc --watch"
